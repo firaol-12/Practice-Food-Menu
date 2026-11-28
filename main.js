@@ -1,4 +1,4 @@
-import { mockWithVideo } from "./libs/camera-mock.js"; 
+import { mockWithVideo } from "./libs/camera-mock.js";
 import { CSS3DObject } from "./libs/three.js-r132/examples/jsm/renderers/CSS3DRenderer.js";
 const THREE = window.MINDAR.IMAGE.THREE;
 THREE.Cache.enabled = false;
@@ -9,13 +9,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const startBtn = document.querySelector('#start-btn');
     const freezeBtn = document.querySelector('#freeze-btn');
     const photo = document.querySelector('#photo');
+    const scanningEl = document.querySelector('#scanning'); // NEW
+
+    // NEW: manual show/hide of the scanning banner (same idea as the restaurant project)
+    const showScanning = () => scanningEl.classList.remove('hidden');
+    const hideScanning = () => scanningEl.classList.add('hidden');
 
     // ---------- IMAGE SLIDER ----------
     const slides = document.querySelector('#slides');
-    const slideCount = slides.children.length; // number of images in #slides (7 now)
-    let slideIndex = 0; // 0 = 1.png
+    const slideCount = slides.children.length;
+    let slideIndex = 0;
     const showSlide = (index) => {
-        // Wrap around: after the last image comes 1.png, before 1.png comes the last image.
         slideIndex = (index + slideCount) % slideCount;
         slides.style.transform = `translateX(-${slideIndex * 100}%)`;
     };
@@ -23,12 +27,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#next-btn').addEventListener('click', () => showSlide(slideIndex + 1));
 
     // ---------- AUDIO ----------
-    // Put your sound file at ./assets/a/music.mp3 (or change the path/name here).
     const audio = new Audio('./assets/a/music.mp3');
     audio.loop = true;
     audio.preload = 'auto';
 
-    // Browsers only allow sound after a user tap, so we "unlock" it on the button click.
     const unlockAudio = () => {
         audio.play()
             .then(() => {
@@ -39,37 +41,27 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const startAR = async () => {
-        mockWithVideo('./assets/a/mock.mp4');
-        // Remove the normal page completely and show the AR area.
-        // The AR area must be visible before MindAR starts, because MindAR sizes the camera view from it.
+        // mockWithVideo('./assets/a/mock.mp4');
         landing.remove();
         document.body.classList.add('ar-mode');
         container.classList.remove('hidden');
+        showScanning(); // NEW: banner visible as soon as AR opens, until the image is found
 
-        // const mindarThree = new window.MINDAR.IMAGE.MindARThree({
-        //     imageTargetSrc: './assets/a/monalisa.mind',
-        //     container: container,
-        // });
         const mindarThree = new window.MINDAR.IMAGE.MindARThree({
             imageTargetSrc: './assets/a/monalisa.mind',
             container: container,
-            uiScanning: "#scanning",   // use your custom scanning overlay
-            uiLoading: "no",           // optional: hides the default loading spinner
+            uiScanning: "#scanning",
+            uiLoading: "no",
         });
-        // cssScene/cssRenderer draw HTML elements in 3D.
         const { renderer, scene, cssRenderer, cssScene, camera } = mindarThree;
 
-        // This anchor holds no 3D object now. It is only kept to know when the image is found or lost.
         const anchor = mindarThree.addAnchor(0);
 
-        // #photo on the image. In a CSS anchor, the image width is 1000 px,
-        // the center of the image is (0, 0) and +y is up.
         const cssAnchor = mindarThree.addCSSAnchor(0);
         const photoObject = new CSS3DObject(photo);
         photoObject.position.set(0, 0, 0);
         cssAnchor.group.add(photoObject);
 
-        // Remember where #photo sits on the image, to put it back after unfreezing.
         const saved = {
             object: photoObject,
             parent: cssAnchor.group,
@@ -81,7 +73,6 @@ document.addEventListener('DOMContentLoaded', () => {
         let isTargetFound = false;
         let isFrozen = false;
 
-        // Play only while the image is tracked OR the scene is frozen. Otherwise stop.
         const updateAudio = () => {
             if (isTargetFound || isFrozen) {
                 if (audio.paused) {
@@ -89,23 +80,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } else {
                 audio.pause();
-                audio.currentTime = 0; // next time it starts from the beginning
+                audio.currentTime = 0;
             }
         };
 
-        // Freeze: move #photo out of its anchor into the scene, keeping its current place
-        // on screen. It stays still even if the image moves or disappears.
         const freeze = () => {
-            if (!isTargetFound) return; // nothing on screen to freeze yet
+            if (!isTargetFound) return;
             cssScene.attach(photoObject);
             isFrozen = true;
-            mindarThree.ui.hideScanning();
+            hideScanning(); // CHANGED: was mindarThree.ui.hideScanning()
             freezeBtn.textContent = 'Unfreeze';
             freezeBtn.classList.add('active');
-            updateAudio(); // keeps playing even if the target is lost later
+            updateAudio();
         };
 
-        // Unfreeze: put #photo back on its anchor so it follows the image again.
         const unfreeze = () => {
             saved.parent.add(saved.object);
             saved.object.position.copy(saved.position);
@@ -113,41 +101,44 @@ document.addEventListener('DOMContentLoaded', () => {
             saved.object.scale.copy(saved.scale);
             isFrozen = false;
             if (!isTargetFound) {
-                mindarThree.ui.showScanning();
+                showScanning(); // CHANGED: was mindarThree.ui.showScanning()
                 photo.style.visibility = 'hidden';
             }
             freezeBtn.textContent = 'Freeze';
             freezeBtn.classList.remove('active');
             updateFreezeBtn();
-            updateAudio(); // stops if the target is not visible
+            updateAudio();
         };
 
-        // The button can only freeze while the image is tracked, but can always unfreeze.
         const updateFreezeBtn = () => {
             freezeBtn.disabled = !isFrozen && !isTargetFound;
         };
 
         freezeBtn.addEventListener('click', () => (isFrozen ? unfreeze() : freeze()));
 
-        // MindAR shows/hides #photo by itself while it is on the CSS anchor.
         anchor.onTargetFound = () => {
             isTargetFound = true;
+            hideScanning(); // NEW: hide banner when the image is found
             updateFreezeBtn();
-            updateAudio(); // start playing
+            updateAudio();
             console.log('Target found');
         };
         anchor.onTargetLost = () => {
             isTargetFound = false;
             updateFreezeBtn();
-            updateAudio(); // stops, unless the scene is frozen
-            // MindAR shows its scanning frame right after this callback; hide it again while frozen.
-            if (isFrozen) setTimeout(() => mindarThree.ui.hideScanning(), 0);
-            console.log('Target lost');
+            updateAudio();
+            if (isFrozen) {
+                hideScanning(); // keep it hidden while frozen
+                // MindAR toggles its own UI right after this callback, so hide again
+                setTimeout(hideScanning, 0);
+            } else {
+                showScanning(); // NEW: show banner again when the image is lost
+            }
+            console.log('Target lost - Frozen:', isFrozen);
         };
 
-        await mindarThree.start(); // asks for camera permission here
+        await mindarThree.start();
 
-        // The camera is open now, so the freeze button can appear.
         updateFreezeBtn();
         freezeBtn.classList.remove('hidden');
 
@@ -159,11 +150,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     startBtn.addEventListener('click', async () => {
         startBtn.disabled = true;
-        unlockAudio(); // must run directly inside the tap
+        unlockAudio();
         try {
             await startAR();
         } catch (err) {
-            // Camera blocked or not available: reload to show the normal page again.
             console.error(err);
             alert('Could not open the camera. Please allow camera access and try again.');
             location.reload();

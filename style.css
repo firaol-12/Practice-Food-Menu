@@ -123,6 +123,8 @@ body.ar-mode {
 #scanning img {
     opacity: 0.6;
     width: 90%;
+    height: 90%;
+    object-fit: contain; /* card.png is tall, keep the whole card inside the frame */
     align-self: center;
 }
 
